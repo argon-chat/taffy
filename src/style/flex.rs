@@ -73,6 +73,41 @@ pub trait FlexboxItemStyle: CoreStyle {
     fn align_self(&self) -> Option<AlignSelf> {
         Style::<Self::CustomIdent>::DEFAULT.align_self
     }
+    /// vue-native fork: where the item's baseline is for baseline alignment
+    #[inline(always)]
+    fn baseline_shift(&self) -> BaselineShift {
+        Style::<Self::CustomIdent>::DEFAULT.baseline_shift
+    }
+}
+
+/// vue-native fork: the baseline a flex item aligns by, measured down from its border box's top
+/// edge, as CSS `vertical-align` places a box in a line: `own` times the item's own baseline (its
+/// bottom edge when it has none), plus `height` times its border-box height, plus `offset`.
+#[derive(Copy, Clone, PartialEq, Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct BaselineShift {
+    /// The weight of the item's own baseline
+    pub own: f32,
+    /// The weight of the item's border-box height
+    pub height: f32,
+    /// A fixed distance
+    pub offset: f32,
+}
+
+impl BaselineShift {
+    /// The item's own baseline
+    pub const NONE: Self = Self { own: 1.0, height: 0.0, offset: 0.0 };
+
+    /// The baseline for an item whose own baseline is `baseline` and whose height is `height`
+    pub fn apply(&self, baseline: f32, height: f32) -> f32 {
+        self.own * baseline + self.height * height + self.offset
+    }
+}
+
+impl Default for BaselineShift {
+    fn default() -> Self {
+        Self::NONE
+    }
 }
 
 use crate::geometry::AbsoluteAxis;

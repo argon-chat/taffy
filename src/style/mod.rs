@@ -28,7 +28,7 @@ use crate::sys::DefaultCheapStr;
 #[cfg(feature = "block_layout")]
 pub use self::block::{BlockContainerStyle, BlockItemStyle, TextAlign};
 #[cfg(feature = "flexbox")]
-pub use self::flex::{FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle};
+pub use self::flex::{BaselineShift, FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle};
 #[cfg(feature = "float_layout")]
 pub use self::float::{Clear, Float, FloatDirection};
 #[cfg(feature = "grid")]
@@ -844,6 +844,9 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// 1.0 is the default value, and this value must be positive.
     #[cfg(feature = "flexbox")]
     pub flex_shrink: f32,
+    /// vue-native fork: where this item's baseline is for baseline alignment in a flex row
+    #[cfg(feature = "flexbox")]
+    pub baseline_shift: BaselineShift,
 
     // Grid container properies
     /// Defines the track sizing functions (heights) of the grid rows
@@ -935,6 +938,8 @@ impl<S: CheapCloneStr> Style<S> {
         flex_grow: 0.0,
         #[cfg(feature = "flexbox")]
         flex_shrink: 1.0,
+        #[cfg(feature = "flexbox")]
+        baseline_shift: BaselineShift::NONE,
         #[cfg(feature = "flexbox")]
         flex_basis: Dimension::AUTO,
         // Grid
@@ -1371,6 +1376,10 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
     fn align_self(&self) -> Option<AlignSelf> {
         self.align_self
     }
+    #[inline(always)]
+    fn baseline_shift(&self) -> BaselineShift {
+        self.baseline_shift
+    }
 }
 
 #[cfg(feature = "flexbox")]
@@ -1390,6 +1399,10 @@ impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
     #[inline(always)]
     fn align_self(&self) -> Option<AlignSelf> {
         (*self).align_self()
+    }
+    #[inline(always)]
+    fn baseline_shift(&self) -> BaselineShift {
+        (*self).baseline_shift()
     }
 }
 
@@ -1686,6 +1699,8 @@ mod tests {
             flex_grow: 0.0,
             #[cfg(feature = "flexbox")]
             flex_shrink: 1.0,
+            #[cfg(feature = "flexbox")]
+            baseline_shift: super::BaselineShift::NONE,
             #[cfg(feature = "flexbox")]
             flex_basis: super::Dimension::AUTO,
             size: Size::auto(),

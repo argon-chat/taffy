@@ -5,7 +5,7 @@ use crate::style::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, Contain,
     JustifyContent, LengthPercentageAuto, Overflow, Position,
 };
-use crate::style::{CoreStyle, FlexDirection, FlexboxContainerStyle, FlexboxItemStyle};
+use crate::style::{BaselineShift, CoreStyle, FlexDirection, FlexboxContainerStyle, FlexboxItemStyle};
 use crate::style_helpers::{TaffyMaxContent, TaffyMinContent};
 use crate::tree::{
     AxisStaticAlign, AxisStaticEdge, AxisStaticPosition, LayoutFlexboxContainer, LayoutPartialTreeExt, NodeId,
@@ -102,6 +102,8 @@ struct FlexItem {
 
     /// The position of the bottom edge of this item
     baseline: f32,
+    /// vue-native fork: how `baseline` follows from the item's own
+    baseline_shift: BaselineShift,
 
     /// A temporary value for the main offset
     ///
@@ -812,6 +814,7 @@ fn generate_anonymous_flex_items(
                 content_flex_fraction: 0.0,
 
                 baseline: 0.0,
+                baseline_shift: child_style.baseline_shift(),
 
                 offset_main: 0.0,
                 offset_cross: 0.0,
@@ -2117,7 +2120,7 @@ fn calculate_children_base_lines(
                 baseline.unwrap_or(height)
             };
 
-            child.baseline = baseline + child.margin.top;
+            child.baseline = child.baseline_shift.apply(baseline, height) + child.margin.top;
         }
     }
 }

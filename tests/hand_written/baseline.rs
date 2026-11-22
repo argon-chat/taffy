@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod baseline {
     use taffy::prelude::*;
-    use taffy::{Baselines, LayoutInput, LayoutOutput, Overflow, Point};
+    use taffy::{BaselineShift, Baselines, LayoutInput, LayoutOutput, Overflow, Point};
 
     /// A node context that pairs an intrinsic size with a first-baseline offset
     /// (measured from the node's top edge in the block axis).
@@ -300,5 +300,43 @@ mod baseline {
 
         assert_eq!(taffy.layout(child_a).unwrap().location.y, 0.0);
         assert_eq!(taffy.layout(child_b).unwrap().location.y, 0.0);
+    }
+
+    /// vue-native fork: `baseline_shift` moves the baseline an item aligns by, and the line grows
+    /// to hold the moved item, as `vertical-align` does in a line box.
+    #[test]
+    fn baseline_shift_moves_the_alignment_baseline_and_the_line_grows() {
+        let mut taffy: TaffyTree<BaselineContext> = TaffyTree::new();
+        let text = |taffy: &mut TaffyTree<BaselineContext>, shift: BaselineShift| {
+            taffy
+                .new_leaf_with_context(
+                    Style { baseline_shift: shift, ..Default::default() },
+                    BaselineContext { size: Size { width: 20.0, height: 20.0 }, baseline_y: Some(16.0) },
+                )
+                .unwrap()
+        };
+        let plain = text(&mut taffy, BaselineShift::NONE);
+        let raised = text(&mut taffy, BaselineShift { offset: 6.0, ..BaselineShift::NONE });
+        let centred = text(&mut taffy, BaselineShift { own: 0.0, height: 0.5, offset: 4.0 });
+        let root = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Flex,
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::BASELINE,
+                    ..Default::default()
+                },
+                &[plain, raised, centred],
+            )
+            .unwrap();
+        taffy.compute_layout_with_measure(root, Size::MAX_CONTENT, baseline_measure_function).unwrap();
+
+        let y = |n| taffy.layout(n).unwrap().location.y;
+        // The raised item aligns at 22px from its top: the others come down 6px below it.
+        assert_eq!(y(raised), 0.0);
+        assert_eq!(y(plain), 6.0);
+        // Its middle sits 4px above the line's baseline at 22: top at 22 - 14.
+        assert_eq!(y(centred), 8.0);
+        assert_eq!(taffy.layout(root).unwrap().size.height, 28.0);
     }
 }
