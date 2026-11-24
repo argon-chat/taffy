@@ -1,8 +1,10 @@
 //! Contains [TaffyTree](crate::tree::TaffyTree): the default implementation of [LayoutTree](crate::tree::LayoutTree), and the error type for Taffy.
+use crate::style::CalcHandle;
 #[cfg(not(feature = "std"))]
 use slotmap::SecondaryMap;
 #[cfg(feature = "std")]
-use slotmap::SparseSecondaryMap as SecondaryMap;
+/// Node contexts, hashed with FxHash.
+type SecondaryMap<K, V> = slotmap::SparseSecondaryMap<K, V, core::hash::BuildHasherDefault<rustc_hash::FxHasher>>;
 use slotmap::{DefaultKey, SlotMap};
 
 #[cfg(feature = "block_layout")]
@@ -15,21 +17,21 @@ use crate::tree::{
     RoundTree, RunMode, TraversePartialTree, TraverseTree,
 };
 use crate::util::debug::{debug_log, debug_log_node};
-use crate::util::sys::{new_const_children_vec, new_vec_with_capacity, Box, ChildrenVec, Vec};
+use crate::util::sys::{Box, ChildrenVec, Vec, new_const_children_vec, new_vec_with_capacity};
 
+use crate::CacheTree;
 use crate::compute::common::containment::size_contained;
 use crate::compute::{
     compute_cached_layout, compute_hidden_layout, compute_leaf_layout, compute_oof_layout, compute_root_layout,
     round_layout,
 };
-use crate::CacheTree;
 
 #[cfg(feature = "block_layout")]
-use crate::{compute::compute_block_layout, LayoutBlockContainer};
+use crate::{LayoutBlockContainer, compute::compute_block_layout};
 #[cfg(feature = "flexbox")]
-use crate::{compute::compute_flexbox_layout, LayoutFlexboxContainer};
+use crate::{LayoutFlexboxContainer, compute::compute_flexbox_layout};
 #[cfg(feature = "grid")]
-use crate::{compute::compute_grid_layout, LayoutGridContainer};
+use crate::{LayoutGridContainer, compute::compute_grid_layout};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
@@ -146,7 +148,7 @@ impl NodeData {
 
 /// An entire tree of UI nodes. The entry point to Taffy's high-level API.
 ///
-/// Allows you to build a tree of UI nodes, run Taffy's layout algorithms over that tree, and then access the resultant layout.]
+/// Allows you to build a tree of UI nodes, run Taffy's layout algorithms over that tree, and then access the resultant layout.
 #[derive(Debug, Clone)]
 pub struct TaffyTree<NodeContext = ()> {
     /// The [`NodeData`] for each node stored in this tree
@@ -214,7 +216,7 @@ impl<NodeContext> TraverseTree for TaffyTree<NodeContext> {}
 
 // CacheTree impl for TaffyTree
 impl<NodeContext> CacheTree for TaffyTree<NodeContext> {
-    fn cache_get(&mut self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
+    fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
         self.nodes[node_id.into()].cache.get(input)
     }
 
@@ -295,6 +297,10 @@ where
         // and thus that we should lay out this node using hidden layout regardless of it's own display style.
         if inputs.run_mode == RunMode::PerformHiddenLayout {
             debug_log!("HIDDEN");
+            // `round_layout` reaches out-of-flow boxes only through their containing block's
+            // hoisted child list, and a box inside a hidden subtree is in no such list. Write the
+            // final layout here so that it does not keep the layout from an earlier visible pass.
+            self.taffy.nodes[node_id.into()].final_layout = Layout::with_order(0);
             return compute_hidden_layout(self, node_id);
         }
 
@@ -399,27 +405,14 @@ where
         self.taffy.nodes[node_id.into()].unrounded_layout = *layout;
     }
 
-    /// vue-native patch (vendor/taffy, m26): gpui's `DefiniteLength::Calc`.
-    ///
-    /// Upstream answers 0 for every calc value, since a `TaffyTree` has no
-    /// calc representation of its own. gpui (vendor/zed, `calc_handle` in
-    /// crates/gpui/src/taffy.rs) packs the one shape it writes,
-    /// `calc(<fraction> * 100% + <length>)`, into the handle itself: the
-    /// length's `f32` bits in the high half, the fraction's in the low half with
-    /// the three tag bits cleared. Nothing else in this tree makes calc values.
+    /// Resolves `calc(<fraction> * 100% + <length>)` packed into the handle's bits (see
+    /// [`CalcHandle::from_bits`]): the length's `f32` bits high, the fraction's low with the tag bits cleared.
     #[inline(always)]
-    #[cfg(target_pointer_width = "64")]
-    fn resolve_calc_value(&self, val: *const (), basis: f32) -> f32 {
-        let bits = val as usize as u64;
+    fn resolve_calc_value(&self, val: CalcHandle, basis: f32) -> f32 {
+        let bits = val.to_bits();
         let length = f32::from_bits((bits >> 32) as u32);
         let fraction = f32::from_bits(bits as u32 & !0b111);
         fraction * basis + length
-    }
-
-    #[inline(always)]
-    #[cfg(not(target_pointer_width = "64"))]
-    fn resolve_calc_value(&self, _val: *const (), _basis: f32) -> f32 {
-        0.0
     }
 
     #[inline(always)]
@@ -467,7 +460,7 @@ impl<NodeContext, MeasureFunction> CacheTree for TaffyView<'_, NodeContext, Meas
 where
     MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
 {
-    fn cache_get(&mut self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
+    fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
         self.taffy.nodes[node_id.into()].cache.get(input)
     }
 
@@ -621,6 +614,9 @@ impl<NodeContext> TaffyTree<NodeContext> {
             nodes: SlotMap::with_capacity(capacity),
             children: SlotMap::with_capacity(capacity),
             parents: SlotMap::with_capacity(capacity),
+            #[cfg(feature = "std")]
+            node_context_data: SecondaryMap::with_capacity_and_hasher(capacity, Default::default()),
+            #[cfg(not(feature = "std"))]
             node_context_data: SecondaryMap::with_capacity(capacity),
             config: TaffyConfig::default(),
         }
@@ -1562,15 +1558,14 @@ mod tests {
     }
 }
 
-/// vue-native patch tests (vendor/taffy, m26): see `resolve_calc_value`.
-#[cfg(all(test, feature = "calc", target_pointer_width = "64"))]
+#[cfg(all(test, feature = "calc"))]
 mod vn_calc_tests {
     use crate::prelude::*;
+    use crate::style::CalcHandle;
 
     /// The handle exactly as gpui's `calc_handle` packs it.
-    fn handle(fraction: f32, length: f32) -> *const () {
-        let bits = ((length.to_bits() as u64) << 32) | (fraction.to_bits() & !0b111) as u64;
-        bits as usize as *const ()
+    fn handle(fraction: f32, length: f32) -> CalcHandle {
+        CalcHandle::from_bits(((length.to_bits() as u64) << 32) | (fraction.to_bits() & !0b111) as u64)
     }
 
     #[test]
@@ -1588,7 +1583,12 @@ mod vn_calc_tests {
         let thumb = t
             .new_leaf(Style {
                 position: Position::Absolute,
-                inset: Rect { left: LengthPercentageAuto::calc(handle(0.3889, 13.33)), right: auto(), top: zero(), bottom: auto() },
+                inset: Rect {
+                    left: LengthPercentageAuto::calc(handle(0.3889, 13.33)),
+                    right: auto(),
+                    top: zero(),
+                    bottom: auto(),
+                },
                 size: Size { width: length(10.0), height: length(10.0) },
                 ..Default::default()
             })

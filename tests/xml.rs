@@ -1,11 +1,11 @@
 use roxmltree::Document;
 use std::{fmt::Debug, io::Write, path::PathBuf, str::FromStr};
 use taffy::{
-    prelude::TaffyZero as _, AlignContent, AlignItems, AlignSelf, AvailableSpace, CheapCloneStr, Dimension,
-    GridAutoTracks, GridTemplateComponent, GridTemplateTracks, JustifyContent, JustifyItems, LengthPercentage,
-    LengthPercentageAuto, Line, NodeId, Point, PrintTree, Rect, Size, TaffyTree,
+    AlignContent, AlignItems, AlignSelf, AvailableSpace, CheapCloneStr, Dimension, GridAutoTracks,
+    GridTemplateComponent, GridTemplateTracks, JustifyContent, JustifyItems, LengthPercentage, LengthPercentageAuto,
+    Line, NodeId, Point, PrintTree, Rect, Size, TaffyTree, prelude::TaffyZero as _,
 };
-use taffy_test_helpers::{test_measure_function, TestNodeContext};
+use taffy_test_helpers::{TestNodeContext, test_measure_function};
 
 #[path = "./xml/mod.rs"]
 mod xml;
@@ -435,6 +435,7 @@ fn build_style<S: CheapCloneStr>(xnode: roxmltree::Node) -> taffy::Style<S> {
         flex_grow: parse_or(xnode.attribute("flex-grow"), 0.0),
         flex_shrink: parse_or(xnode.attribute("flex-shrink"), 1.0),
         flex_basis: parse_or(xnode.attribute("flex-basis"), Dimension::auto()),
+        baseline_shift: Default::default(),
 
         grid_auto_flow: parse_or_default(xnode.attribute("grid-auto-flow")),
 

@@ -1,9 +1,10 @@
 //! Contains GridItem used to represent a single grid item during layout
 use super::GridTrack;
-use crate::compute::common::sizing_keyword::{resolve_sizing_keyword, SizingKeywordResolution};
+use crate::compute::common::sizing_keyword::{SizingKeywordResolution, resolve_sizing_keyword};
 use crate::compute::grid::OriginZeroLine;
 use crate::geometry::AbstractAxis;
 use crate::geometry::{Line, Point, Rect, Size};
+use crate::style::CalcHandle;
 use crate::style::{AlignItems, AlignSelf, AvailableSpace, Dimension, LengthPercentageAuto, Overflow};
 use crate::tree::{LayoutPartialTree, LayoutPartialTreeExt, NodeId, OofCandidates, SizingMode};
 use crate::util::sys::f32_max;
@@ -63,7 +64,8 @@ pub(in super::super) struct GridItem {
     pub align_self: AlignSelf,
     /// The item's justify_self property, or the parent's justify_items property if it is `None`
     pub justify_self: AlignSelf,
-    /// The items first baseline (horizontal)
+    /// The item's first baseline (horizontal), measured from the top of its border box. Set from the item's
+    /// intrinsic layout when resolving baseline alignment during track sizing, then from its final layout.
     pub baseline: Option<f32>,
     /// Shim for baseline alignment that acts like an extra top margin
     /// TODO: Support last baseline and vertical text baselines
@@ -98,7 +100,8 @@ pub(in super::super) struct GridItem {
     /// Cache for the max-content size
     pub max_content_contribution_cache: Size<Option<f32>>,
 
-    /// Final y position. Used to compute baseline alignment for the container.
+    /// Final y position, excluding any relative offset (which does not affect the container's baseline).
+    /// Used to compute baseline alignment for the container.
     pub y_position: f32,
     /// Final height. Used to compute baseline alignment for the container.
     pub height: f32,
@@ -247,7 +250,7 @@ impl GridItem {
         axis: AbstractAxis,
         axis_tracks: &[GridTrack],
         axis_parent_size: Option<f32>,
-        resolve_calc_value: &dyn Fn(*const (), f32) -> f32,
+        resolve_calc_value: &dyn Fn(CalcHandle, f32) -> f32,
     ) -> Option<f32> {
         let spanned_tracks = &axis_tracks[self.track_range_excluding_lines(axis)];
         let tracks_all_fixed = spanned_tracks.iter().all(|track| {
@@ -273,7 +276,7 @@ impl GridItem {
         axis: AbstractAxis,
         axis_tracks: &[GridTrack],
         axis_parent_size: Option<f32>,
-        resolve_calc_value: &dyn Fn(*const (), f32) -> f32,
+        resolve_calc_value: &dyn Fn(CalcHandle, f32) -> f32,
     ) -> Option<f32> {
         let spanned_tracks = &axis_tracks[self.track_range_excluding_lines(axis)];
         let tracks_all_fixed = spanned_tracks.iter().all(|track| {
@@ -450,7 +453,7 @@ impl GridItem {
         other_axis_tracks: &[GridTrack],
         available_space: Size<Option<f32>>,
         get_track_size_estimate: impl Fn(&GridTrack, Option<f32>) -> Option<f32>,
-        resolve_calc_value: &impl Fn(*const (), f32) -> f32,
+        resolve_calc_value: &impl Fn(CalcHandle, f32) -> f32,
     ) -> Size<Option<f32>> {
         let mut size = Size::NONE;
         size.set(
@@ -465,11 +468,7 @@ impl GridItem {
                         .max_track_sizing_function
                         .definite_value(available_space.get(axis), resolve_calc_value)?;
 
-                    if min_size == max_size {
-                        Some(track.base_size)
-                    } else {
-                        None
-                    }
+                    if min_size == max_size { Some(track.base_size) } else { None }
                 })
                 .sum::<Option<f32>>(),
         );
@@ -496,7 +495,7 @@ impl GridItem {
         other_axis_tracks: &[GridTrack],
         available_space: Size<Option<f32>>,
         get_track_size_estimate: impl Fn(&GridTrack, Option<f32>) -> Option<f32>,
-        resolve_calc_value: &impl Fn(*const (), f32) -> f32,
+        resolve_calc_value: &impl Fn(CalcHandle, f32) -> f32,
     ) -> Size<Option<f32>> {
         self.grid_area_size_cache.unwrap_or_else(|| {
             let grid_area_size = self.grid_area_size(
@@ -715,15 +714,17 @@ impl GridItem {
             .maybe_add(box_sizing_adjustment)
             .get(axis)
             .map(|size| {
-                // A definite preferred size is clamped by the minimum and maximum sizes. For a compressible replaced
-                // element, an indefinite percentage maximum size is resolved against zero.
+                // A definite preferred size is clamped by the minimum and maximum sizes. For a replaced element (but
+                // not a form control), an indefinite percentage maximum size is resolved against zero. The spec also
+                // applies this to form controls (https://drafts.csswg.org/css-sizing-3/#min-content-zero) but no
+                // browser does (https://github.com/w3c/csswg-drafts/issues/6348).
                 let min_size = self.min_size.get(axis);
                 let max_size = self.max_size.get(axis);
                 if min_size.is_auto() && max_size.is_auto() {
                     return size;
                 }
                 let basis = grid_area_size.get(axis);
-                let max_size_basis = if self.is_compressible_replaced { basis.or(Some(0.0)) } else { basis };
+                let max_size_basis = if self.is_replaced { basis.or(Some(0.0)) } else { basis };
                 let adjustment = box_sizing_adjustment.get(axis);
                 let min_size = min_size.maybe_resolve(basis, |val, basis| tree.calc(val, basis));
                 let max_size = max_size.maybe_resolve(max_size_basis, |val, basis| tree.calc(val, basis));
@@ -782,13 +783,16 @@ impl GridItem {
                     // The content-based minimum size is additionally clamped by the sum of any fixed max track sizing
                     // functions of the tracks the item spans. Note that this clamp does not apply to explicitly specified
                     // preferred or minimum sizes, and that the argument to fit-content() does not clamp the content-based
-                    // minimum size in the same way as a fixed max track sizing function. The clamp is a stretch fit into
-                    // the limit, so it does not shrink the item below its padding + border.
+                    // minimum size in the same way as a fixed max track sizing function. The clamp is a stretch fit of
+                    // the item's margin box (including its baseline shim) into the limit, so it does not shrink the
+                    // item below its padding + border.
                     let limit =
                         self.spanned_fixed_track_limit(axis, axis_tracks, inner_node_size.get(axis), &|val, basis| {
                             tree.resolve_calc_value(val, basis)
                         });
-                    minimum_contribution.maybe_min(limit.map(|limit| f32_max(limit, padding_border_size.get(axis))))
+                    let margins = self.margins_axis_sums_with_baseline_shims(grid_area_size.width, tree);
+                    minimum_contribution
+                        .maybe_min(limit.map(|limit| f32_max(limit - margins.get(axis), padding_border_size.get(axis))))
                 } else {
                     0.0
                 }

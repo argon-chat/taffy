@@ -1,5 +1,5 @@
 use rand::distr::uniform::SampleRange;
-use rand::Rng;
+use rand::{Rng, RngExt};
 use rand_chacha::ChaCha8Rng;
 use taffy::style::Style as TaffyStyle;
 
@@ -50,6 +50,12 @@ impl<R: Rng, G: GenStyle<TaffyStyle>> BuildTree<R, G> for Taffy03TreeBuilder<R, 
 
     fn create_container_node(&mut self, children: &[Self::Node]) -> Self::Node {
         let style = self.style_generator.create_container_style(&mut self.rng);
+        let node = self.tree.new_with_children(convert_style(style), children).unwrap();
+        self.nodes.push(node);
+        node
+    }
+
+    fn create_node_with_style(&mut self, style: TaffyStyle, children: &[Self::Node]) -> Self::Node {
         let node = self.tree.new_with_children(convert_style(style), children).unwrap();
         self.nodes.push(node);
         node

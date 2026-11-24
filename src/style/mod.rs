@@ -18,7 +18,7 @@ pub use self::alignment::{
     JustifyItems, JustifySelf,
 };
 pub use self::available_space::AvailableSpace;
-pub use self::compact_length::CompactLength;
+pub use self::compact_length::{CalcHandle, CompactLength};
 pub use self::dimension::{
     Dimension, ExpandedDimension, ExpandedLengthPercentage, ExpandedLengthPercentageAuto, LengthPercentage,
     LengthPercentageAuto,
@@ -623,7 +623,7 @@ impl core::ops::BitOrAssign for Contain {
 
 #[cfg(feature = "parse")]
 impl crate::util::parse::FromCss for Contain {
-    fn from_css<'i>(input: &mut crate::util::parse::Parser<'i, '_>) -> crate::util::parse::CssParseResult<'i, Self> {
+    fn from_css<'i>(input: &mut crate::util::parse::Parser<'i>) -> crate::util::parse::CssParseResult<'i, Self> {
         /// Duplicate-detection bit for the ignored `style` keyword, which does not map to a
         /// `Contain` flag
         const STYLE_BIT: u8 = 1 << 6;
@@ -639,7 +639,7 @@ impl crate::util::parse::FromCss for Contain {
                 // is rejected by the `seen != 0` check below)
                 "none" | "content" => {
                     if seen != 0 || !input.is_exhausted() {
-                        return Err(input.new_unexpected_token_error(crate::util::parse::Token::Ident(ident)));
+                        return Err(crate::util::parse::CssParseError::unexpected_token());
                     }
                     return Ok(cssparser::match_ignore_ascii_case! { &*ident,
                         "content" => Contain::CONTENT,
@@ -654,13 +654,13 @@ impl crate::util::parse::FromCss for Contain {
                 // CSS values round-trip
                 "style" => (Contain::NONE, STYLE_BIT),
                 _ => {
-                    return Err(input.new_unexpected_token_error(crate::util::parse::Token::Ident(ident)));
+                    return Err(crate::util::parse::CssParseError::unexpected_token());
                 }
             };
 
             // Reject duplicate keywords
             if seen & seen_bit != 0 {
-                return Err(input.new_unexpected_token_error(crate::util::parse::Token::Ident(ident)));
+                return Err(crate::util::parse::CssParseError::unexpected_token());
             }
             seen |= seen_bit;
             flags |= flag;
@@ -1831,12 +1831,12 @@ mod tests {
         assert_type_size::<GridTemplateComponent<String>>(56);
         assert_type_size::<GridPlacement<String>>(32);
         assert_type_size::<Line<GridPlacement<String>>>(64);
-        assert_type_size::<Style<String>>(560);
+        assert_type_size::<Style<String>>(568);
 
         // String-type dependent (Arc<str>)
         assert_type_size::<GridTemplateComponent<Arc<str>>>(56);
         assert_type_size::<GridPlacement<Arc<str>>>(24);
         assert_type_size::<Line<GridPlacement<Arc<str>>>>(48);
-        assert_type_size::<Style<Arc<str>>>(528);
+        assert_type_size::<Style<Arc<str>>>(536);
     }
 }
