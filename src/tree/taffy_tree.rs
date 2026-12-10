@@ -114,6 +114,9 @@ struct NodeData {
     /// as recorded by the out-of-flow positioning pass
     pub(crate) hoisted_children: ChildrenVec<NodeId>,
 
+    #[cfg(feature = "flexbox")]
+    flex_parent_dependencies: Size<bool>,
+
     /// The cached results of the layout computation
     pub(crate) cache: Cache,
 
@@ -121,11 +124,37 @@ struct NodeData {
     pub(crate) detailed_layout_info: DetailedLayoutInfo,
 }
 
+#[cfg(feature = "flexbox")]
+fn flex_parent_dependencies(style: &Style) -> Size<bool> {
+    use crate::style::CompactLength;
+    let depends = |length: CompactLength| !matches!(length.tag(), CompactLength::LENGTH_TAG | CompactLength::AUTO_TAG);
+    let size_depends = |axis| {
+        [
+            style.size.get_abs(axis).into_raw(),
+            style.min_size.get_abs(axis).into_raw(),
+            style.max_size.get_abs(axis).into_raw(),
+        ]
+        .into_iter()
+        .any(depends)
+    };
+    use crate::geometry::AbsoluteAxis;
+    if style.display != Display::Flex {
+        return Size { width: true, height: true };
+    }
+    // Both vertical and horizontal percentage padding and borders resolve against inline size.
+    let edges = [style.padding, style.border]
+        .into_iter()
+        .any(|r| [r.left, r.right, r.top, r.bottom].into_iter().any(|v| depends(v.into_raw())));
+    Size { width: edges || size_depends(AbsoluteAxis::Horizontal), height: size_depends(AbsoluteAxis::Vertical) }
+}
+
 impl NodeData {
     /// Create the data for a new node
     #[must_use]
-    pub const fn new(style: Style) -> Self {
+    pub fn new(style: Style) -> Self {
         Self {
+            #[cfg(feature = "flexbox")]
+            flex_parent_dependencies: flex_parent_dependencies(&style),
             style,
             cache: Cache::new(),
             unrounded_layout: Layout::new(),
@@ -214,14 +243,31 @@ impl<NodeContext> TraversePartialTree for TaffyTree<NodeContext> {
 // TraverseTree impl for TaffyTree
 impl<NodeContext> TraverseTree for TaffyTree<NodeContext> {}
 
+impl<NodeContext> TaffyTree<NodeContext> {
+    #[inline]
+    fn cache_input(&self, node: NodeId, input: &LayoutInput) -> LayoutInput {
+        #[cfg(feature = "flexbox")]
+        if !self.children[node.into()].is_empty() {
+            let dep = self.nodes[node.into()].flex_parent_dependencies;
+            let parent_size = Size {
+                width: if dep.width { input.parent_size.width } else { None },
+                height: if dep.height { input.parent_size.height } else { None },
+            };
+            return LayoutInput { parent_size, ..*input };
+        }
+        *input
+    }
+}
+
 // CacheTree impl for TaffyTree
 impl<NodeContext> CacheTree for TaffyTree<NodeContext> {
     fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.nodes[node_id.into()].cache.get(input)
+        self.nodes[node_id.into()].cache.get(&self.cache_input(node_id, input))
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {
-        self.nodes[node_id.into()].cache.store(input, layout_output)
+        let input = self.cache_input(node_id, input);
+        self.nodes[node_id.into()].cache.store(&input, layout_output)
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {
@@ -461,11 +507,11 @@ where
     MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
 {
     fn cache_get(&self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.taffy.nodes[node_id.into()].cache.get(input)
+        self.taffy.cache_get(node_id, input)
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {
-        self.taffy.nodes[node_id.into()].cache.store(input, layout_output)
+        self.taffy.cache_store(node_id, input, layout_output)
     }
 
     fn cache_clear(&mut self, node_id: NodeId) {
@@ -911,6 +957,10 @@ impl<NodeContext> TaffyTree<NodeContext> {
     /// Sets the [`Style`] of the provided `node`
     #[inline]
     pub fn set_style(&mut self, node: NodeId, style: Style) -> TaffyResult<()> {
+        #[cfg(feature = "flexbox")]
+        {
+            self.nodes[node.into()].flex_parent_dependencies = flex_parent_dependencies(&style);
+        }
         self.nodes[node.into()].style = style;
         self.mark_dirty(node)?;
         Ok(())
@@ -1043,6 +1093,28 @@ mod tests {
                 known_dimensions.unwrap_or(node_context.cloned().unwrap_or(Size::ZERO))
             },
         )
+    }
+
+    #[cfg(feature = "flexbox")]
+    #[test]
+    fn flex_cache_tracks_percentages_by_axis_and_preserves_leaf_inputs() {
+        let mut tree: TaffyTree<()> = TaffyTree::new();
+        let style = Style { display: Display::Flex, ..Default::default() };
+        let leaf = tree.new_leaf(style.clone()).unwrap();
+        let container = tree.new_with_children(style.clone(), &[leaf]).unwrap();
+        let input = LayoutInput { parent_size: Size { width: Some(200.0), height: Some(80.0) }, ..LayoutInput::HIDDEN };
+        assert_eq!(tree.cache_input(container, &input).parent_size, Size::NONE);
+        assert_eq!(tree.cache_input(leaf, &input).parent_size, input.parent_size);
+
+        let mut dependent = style;
+        dependent.min_size.height = percent(0.5);
+        tree.set_style(container, dependent.clone()).unwrap();
+        assert_eq!(tree.cache_input(container, &input).parent_size, Size { width: None, height: Some(80.0) });
+        dependent.padding.top = percent(0.25);
+        tree.set_style(container, dependent).unwrap();
+        assert_eq!(tree.cache_input(container, &input).parent_size, input.parent_size);
+        tree.set_children(container, &[]).unwrap();
+        assert_eq!(tree.cache_input(container, &input).parent_size, input.parent_size);
     }
 
     #[test]
