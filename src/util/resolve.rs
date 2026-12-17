@@ -121,7 +121,7 @@ impl ResolveOrZero<Option<f32>, f32> for crate::style::FitTolerance {
     /// Resolves an indefinite percentage basis as zero, preserving the absolute part of `calc()`.
     #[inline(always)]
     fn resolve_or_zero(self, context: Option<f32>, calc: impl Fn(CalcHandle, f32) -> f32) -> f32 {
-        self.0.resolve_or_zero(context, calc)
+        self.0.resolve_or_zero(context, calc).max(0.0)
     }
 }
 
@@ -196,6 +196,18 @@ mod tests {
     use super::{MaybeResolve, ResolveOrZero};
     use crate::style_helpers::TaffyZero;
     use core::fmt::Debug;
+
+    #[cfg(all(feature = "grid_lanes", feature = "calc"))]
+    #[test]
+    fn fit_tolerance_clamps_after_resolving_percentages() {
+        use crate::style::{CalcHandle, FitTolerance};
+
+        let tolerance = FitTolerance::calc(CalcHandle::from_bits(8));
+        let calc = |_: CalcHandle, basis: f32| 0.01 * basis - 10.0;
+
+        assert_eq!(tolerance.resolve_or_zero(Some(200.0), calc), 0.0);
+        assert_eq!(tolerance.resolve_or_zero(Some(1200.0), calc), 2.0);
+    }
 
     #[cfg(feature = "calc")]
     #[test]
