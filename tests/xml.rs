@@ -322,6 +322,10 @@ fn get_resolved_track_lists(tree: &TaffyTree<TestNodeContext>, node_id: NodeId) 
         taffy::DetailedLayoutInfo::Grid(info) => {
             (Some(info.grid_template_rows(1.0)), Some(info.grid_template_columns(1.0)))
         }
+        #[cfg(feature = "grid_lanes")]
+        taffy::DetailedLayoutInfo::GridLanes(info) => {
+            (Some(info.grid_template_rows(1.0)), Some(info.grid_template_columns(1.0)))
+        }
         taffy::DetailedLayoutInfo::None => (None, None),
     }
 }
@@ -438,6 +442,10 @@ fn build_style<S: CheapCloneStr>(xnode: roxmltree::Node) -> taffy::Style<S> {
         baseline_shift: Default::default(),
 
         grid_auto_flow: parse_or_default(xnode.attribute("grid-auto-flow")),
+        #[cfg(feature = "grid_lanes")]
+        grid_lanes_direction: parse_or_default(xnode.attribute("grid-lanes-direction")),
+        #[cfg(feature = "grid_lanes")]
+        fit_tolerance: parse_or_default(xnode.attribute("fit-tolerance")),
 
         grid_template_rows: grid_template_rows.tracks,
         grid_template_row_names: grid_template_rows.line_names,

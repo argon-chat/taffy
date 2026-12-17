@@ -26,6 +26,7 @@ cephal = { version = "0.2", optional = true }
 parley = "0.13"
 
 [features]
+grid_lanes = ["taffy/grid_lanes"]
 yoga = ["dep:yoga", "dep:slotmap"]
 yoga-super-deep = ["yoga"]
 taffy03 = ["dep:taffy_03"]
@@ -55,6 +56,12 @@ harness = false
 [[bench]]
 name = "grid"
 path = "benches/grid.rs"
+harness = false
+
+[[bench]]
+name = "grid_lanes"
+required-features = ["grid_lanes"]
+path = "benches/grid_lanes.rs"
 harness = false
 
 [[bench]]

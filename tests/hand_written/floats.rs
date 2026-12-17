@@ -276,3 +276,129 @@ fn float_avoiding_auto_margins_in_nested_block_ignore_relative_insets_and_cleara
         assert_eq!(nested_layout.margin.right, 30.0);
     }
 }
+
+/// Tests for <https://github.com/DioxusLabs/taffy/issues/1456>: a box that resolves its own width
+/// (a table) only goes beside a float if its laid-out width fits there.
+mod table_beside_float {
+    use super::*;
+
+    /// A 300px wide container holding a left float of `float_width` followed by an auto-width
+    /// table whose content is `content_width` wide. Returns the table's location and size.
+    fn table_after_float(float_width: f32, content_width: f32, table_style: Style) -> (Point<f32>, Size<f32>) {
+        let mut taffy = new_test_tree();
+        let block = |width: f32, height: f32, float: Float| Style {
+            display: Display::Block,
+            float,
+            size: Size { width: length(width), height: length(height) },
+            ..Default::default()
+        };
+        let float = taffy.new_leaf(block(float_width, 25.0, Float::Left)).unwrap();
+        let cell = taffy.new_leaf(block(content_width, 20.0, Float::None)).unwrap();
+        let table = taffy
+            .new_with_children(Style { display: Display::Block, item_is_table: true, ..table_style }, &[cell])
+            .unwrap();
+        let root = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Block,
+                    size: Size { width: length(300.0), height: auto() },
+                    ..Default::default()
+                },
+                &[float, table],
+            )
+            .unwrap();
+        taffy.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        let layout = taffy.layout(table).unwrap();
+        (layout.location, layout.size)
+    }
+
+    #[test]
+    fn table_wider_than_slot_moves_below_float() {
+        let (location, size) = table_after_float(270.0, 50.0, Style::default());
+        assert_eq!(location, Point { x: 0.0, y: 25.0 });
+        assert_eq!(size.width, 50.0);
+    }
+
+    #[test]
+    fn table_wider_than_zero_width_slot_moves_below_float() {
+        let (location, _) = table_after_float(300.0, 50.0, Style::default());
+        assert_eq!(location, Point { x: 0.0, y: 25.0 });
+    }
+
+    #[test]
+    fn table_that_fits_stays_beside_float() {
+        let (location, size) = table_after_float(250.0, 50.0, Style::default());
+        assert_eq!(location, Point { x: 250.0, y: 0.0 });
+        assert_eq!(size.width, 50.0);
+    }
+}
+
+#[test]
+fn content_slot_after_last_float_segment_is_below_floats() {
+    use taffy::compute::BlockFormattingContext;
+    use taffy::style::FloatDirection;
+
+    let mut formatting_context = BlockFormattingContext::new();
+    let mut floats = formatting_context.root_block_context();
+    floats.set_width(200.0);
+    floats.place_floated_box(1, Size { width: 40.0, height: 40.0 }, 0.0, FloatDirection::Left, Clear::None, false);
+
+    let beside = floats.find_content_slot(0.0, 16.0, Clear::None, None);
+    assert_eq!((beside.x, beside.y, beside.width), (40.0, 0.0, 160.0));
+
+    let after_last = floats.find_content_slot(0.0, 16.0, Clear::None, beside.segment_id);
+    assert_eq!(after_last.segment_id, None);
+    assert_eq!((after_last.x, after_last.y, after_last.width), (0.0, 40.0, 200.0));
+}
+
+/// Regression test for <https://wpt.live/css/CSS2/floats-clear/floats-039.xht>
+///
+/// A block-level replaced element must not overlap floats: like a box that establishes a
+/// block formatting context, it sits beside a float if it fits and moves below it otherwise.
+mod replaced_avoids_floats {
+    use super::*;
+
+    fn replaced_after_float(replaced_width: f32) -> Point<f32> {
+        let mut taffy = new_test_tree();
+
+        let floated = taffy
+            .new_leaf(Style {
+                display: Display::Block,
+                float: Float::Left,
+                size: Size { width: length(100.0), height: length(100.0) },
+                ..Default::default()
+            })
+            .unwrap();
+        let replaced = taffy
+            .new_leaf(Style {
+                display: Display::Block,
+                item_is_replaced: true,
+                size: Size { width: length(replaced_width), height: length(50.0) },
+                ..Default::default()
+            })
+            .unwrap();
+        let root = taffy
+            .new_with_children(
+                Style {
+                    display: Display::Block,
+                    size: Size { width: length(200.0), height: auto() },
+                    ..Default::default()
+                },
+                &[floated, replaced],
+            )
+            .unwrap();
+
+        taffy.compute_layout(root, Size::MAX_CONTENT).unwrap();
+        taffy.layout(replaced).unwrap().location
+    }
+
+    #[test]
+    fn replaced_that_fits_sits_beside_float() {
+        assert_eq!(replaced_after_float(50.0), Point { x: 100.0, y: 0.0 });
+    }
+
+    #[test]
+    fn replaced_wider_than_slot_moves_below_float() {
+        assert_eq!(replaced_after_float(150.0), Point { x: 0.0, y: 100.0 });
+    }
+}
