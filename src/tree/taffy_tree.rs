@@ -118,6 +118,7 @@ struct NodeData {
     /// as recorded by the out-of-flow positioning pass
     pub(crate) hoisted_children: ChildrenVec<NodeId>,
 
+    /// Parent axes that can affect the cached layout of this node.
     #[cfg(feature = "flexbox")]
     flex_parent_dependencies: Size<bool>,
 
@@ -128,6 +129,7 @@ struct NodeData {
     pub(crate) detailed_layout_info: DetailedLayoutInfo,
 }
 
+/// Determine which parent dimensions the style can use as percentage bases.
 #[cfg(feature = "flexbox")]
 fn flex_parent_dependencies(style: &Style) -> Size<bool> {
     use crate::style::CompactLength;
@@ -248,6 +250,7 @@ impl<NodeContext> TraversePartialTree for TaffyTree<NodeContext> {
 impl<NodeContext> TraverseTree for TaffyTree<NodeContext> {}
 
 impl<NodeContext> TaffyTree<NodeContext> {
+    /// Ignore unused parent axes for containers. Leaf measurements can depend on either axis.
     #[inline]
     fn cache_input(&self, node: NodeId, input: &LayoutInput) -> LayoutInput {
         #[cfg(feature = "flexbox")]

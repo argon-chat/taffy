@@ -41,6 +41,15 @@ where
     // For ContentSize mode, we pretend that the node has no size styles as these should be ignored.
     let (style_size, node_min_size, node_max_size, aspect_ratio) = match sizing_mode {
         SizingMode::ContentSize => (Size::NONE, Size::NONE, Size::NONE, None),
+        SizingMode::InherentSize
+            if known_dimensions.both_axis_defined()
+                && style.min_size().width.is_auto()
+                && style.min_size().height.is_auto()
+                && style.max_size().width.is_auto()
+                && style.max_size().height.is_auto() =>
+        {
+            (Size::NONE, Size::NONE, Size::NONE, None)
+        }
         SizingMode::InherentSize => {
             let aspect_ratio = style.aspect_ratio();
             let preferred = style.size().maybe_resolve(parent_size, &resolve_calc_value);

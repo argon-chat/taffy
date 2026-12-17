@@ -24,6 +24,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 const FIXTURE_BATCH_SIZE: usize = 256;
 
 /// How long to wait for the browser to exit on its own before killing it
+#[cfg(unix)]
 const BROWSER_EXIT_GRACE_PERIOD: Duration = Duration::from_secs(2);
 
 #[tokio::main]
