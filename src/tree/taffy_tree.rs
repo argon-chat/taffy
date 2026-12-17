@@ -26,6 +26,8 @@ use crate::compute::{
     round_layout,
 };
 
+#[cfg(feature = "grid_lanes")]
+use crate::compute::compute_grid_lanes_layout;
 #[cfg(feature = "block_layout")]
 use crate::{LayoutBlockContainer, compute::compute_block_layout};
 #[cfg(feature = "flexbox")]
@@ -35,6 +37,8 @@ use crate::{LayoutGridContainer, compute::compute_grid_layout};
 
 #[cfg(feature = "grid")]
 use crate::compute::grid::DetailedGridInfo;
+#[cfg(feature = "grid_lanes")]
+use crate::compute::grid::DetailedGridLanesInfo;
 use crate::tree::layout::DetailedLayoutInfo;
 
 /// The error Taffy generates on invalid operations
@@ -114,6 +118,7 @@ struct NodeData {
     /// as recorded by the out-of-flow positioning pass
     pub(crate) hoisted_children: ChildrenVec<NodeId>,
 
+    /// Parent axes that can affect the cached layout of this node.
     #[cfg(feature = "flexbox")]
     flex_parent_dependencies: Size<bool>,
 
@@ -124,6 +129,7 @@ struct NodeData {
     pub(crate) detailed_layout_info: DetailedLayoutInfo,
 }
 
+/// Determine which parent dimensions the style can use as percentage bases.
 #[cfg(feature = "flexbox")]
 fn flex_parent_dependencies(style: &Style) -> Size<bool> {
     use crate::style::CompactLength;
@@ -244,6 +250,7 @@ impl<NodeContext> TraversePartialTree for TaffyTree<NodeContext> {
 impl<NodeContext> TraverseTree for TaffyTree<NodeContext> {}
 
 impl<NodeContext> TaffyTree<NodeContext> {
+    /// Ignore unused parent axes for containers. Leaf measurements can depend on either axis.
     #[inline]
     fn cache_input(&self, node: NodeId, input: &LayoutInput) -> LayoutInput {
         #[cfg(feature = "flexbox")]
@@ -300,6 +307,8 @@ impl<NodeContext> PrintTree for TaffyTree<NodeContext> {
             }
             #[cfg(feature = "grid")]
             (_, Display::Grid) => "GRID",
+            #[cfg(feature = "grid_lanes")]
+            (_, Display::GridLanes) => "GRID-LANES",
         }
     }
 
@@ -374,6 +383,8 @@ where
                 (Display::Flex, true) => compute_flexbox_layout(tree, node_id, inputs),
                 #[cfg(feature = "grid")]
                 (Display::Grid, true) => compute_grid_layout(tree, node_id, inputs),
+                #[cfg(feature = "grid_lanes")]
+                (Display::GridLanes, true) => compute_grid_lanes_layout(tree, node_id, inputs),
                 (_, false) => {
                     let node_key = node_id.into();
                     let style = &tree.taffy.nodes[node_key].style;
@@ -606,6 +617,13 @@ where
     #[inline(always)]
     fn set_detailed_grid_info(&mut self, node_id: NodeId, detailed_grid_info: DetailedGridInfo) {
         self.taffy.nodes[node_id.into()].detailed_layout_info = DetailedLayoutInfo::Grid(Box::new(detailed_grid_info));
+    }
+
+    #[cfg(feature = "grid_lanes")]
+    #[inline(always)]
+    fn set_detailed_grid_lanes_info(&mut self, node_id: NodeId, detailed_grid_lanes_info: DetailedGridLanesInfo) {
+        self.taffy.nodes[node_id.into()].detailed_layout_info =
+            DetailedLayoutInfo::GridLanes(Box::new(detailed_grid_lanes_info));
     }
 }
 
