@@ -128,6 +128,7 @@
 //!
 use super::{DetailedLayoutInfo, Layout, LayoutInput, LayoutOutput, NodeId, RequestedAxis, RunMode, SizingMode};
 use crate::CheapCloneStr;
+use crate::compute::{InlineItem, InlineMeasure};
 use crate::debug::debug_log;
 use crate::geometry::{AbsoluteAxis, Line, Size};
 use crate::style::CalcHandle;
@@ -368,6 +369,16 @@ pub trait LayoutGridContainer: LayoutPartialTree {
     ) {
         debug_log!("LayoutGridContainer::set_detailed_grid_lanes_info called");
     }
+}
+
+/// Extends [`LayoutContainingBlock`] with what an inline formatting context needs to know of its content
+pub trait LayoutInlineContainer: LayoutContainingBlock {
+    /// Whether a child is text or an inline box, which [`Self::measure_inline`] sizes, and not a box
+    /// that stands in a line as a whole
+    fn is_inline_level(&self, child_node_id: NodeId) -> bool;
+
+    /// Break the content of `node_id` into lines and place each of its `items`, its children in order
+    fn measure_inline(&mut self, node_id: NodeId, inputs: LayoutInput, items: &mut [InlineItem]) -> InlineMeasure;
 }
 
 #[cfg(feature = "block_layout")]
