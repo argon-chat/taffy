@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod baseline {
     use taffy::prelude::*;
-    use taffy::{BaselineShift, Baselines, LayoutInput, LayoutOutput, Overflow, Point};
+    use taffy::{BaselineShift, BaselineSource, Baselines, LayoutInput, LayoutOutput, Overflow, Point};
 
     /// A node context that pairs an intrinsic size with a first-baseline offset
     /// (measured from the node's top edge in the block axis).
@@ -321,7 +321,7 @@ mod baseline {
         };
         let plain = text(&mut taffy, BaselineShift::NONE);
         let raised = text(&mut taffy, BaselineShift { offset: 6.0, ..BaselineShift::NONE });
-        let centred = text(&mut taffy, BaselineShift { own: 0.0, height: 0.5, offset: 4.0 });
+        let centred = text(&mut taffy, BaselineShift { own: 0.0, height: 0.5, offset: 4.0, ..BaselineShift::NONE });
         let root = taffy
             .new_with_children(
                 Style {
@@ -342,6 +342,56 @@ mod baseline {
         // Its middle sits 4px above the line's baseline at 22: top at 22 - 14.
         assert_eq!(y(centred), 8.0);
         assert_eq!(taffy.layout(root).unwrap().size.height, 28.0);
+    }
+
+    /// vue-native fork: an inline-block aligns by its last line, or by its bottom margin edge when it has no
+    /// line or clips its overflow.
+    #[test]
+    fn baseline_source_picks_the_last_line_or_the_bottom_margin_edge() {
+        let mut taffy: TaffyTree<BaselineContext> = TaffyTree::new();
+        let mut line = |baseline_y: Option<f32>| {
+            taffy
+                .new_leaf_with_context(
+                    Style::default(),
+                    BaselineContext { size: Size { width: 20.0, height: 20.0 }, baseline_y },
+                )
+                .unwrap()
+        };
+        let lines = [line(Some(16.0)), line(Some(12.0)), line(None)];
+        let clipped_line = line(Some(16.0));
+        let blank = line(None);
+        let first_line = [line(Some(16.0)), line(Some(16.0))];
+        let block = |taffy: &mut TaffyTree<BaselineContext>, source, height, children: &[NodeId]| {
+            taffy
+                .new_with_children(
+                    Style {
+                        display: Display::Block,
+                        size: Size { width: auto(), height },
+                        margin: Rect { bottom: length(5.0), ..Rect::zero() },
+                        baseline_shift: BaselineShift { source, ..BaselineShift::NONE },
+                        ..Default::default()
+                    },
+                    children,
+                )
+                .unwrap()
+        };
+        let last = block(&mut taffy, BaselineSource::Last, auto(), &lines);
+        let clipped = block(&mut taffy, BaselineSource::MarginEdge, auto(), &[clipped_line]);
+        let empty = block(&mut taffy, BaselineSource::Last, length(10.0), &[blank]);
+        let first = block(&mut taffy, BaselineSource::First, auto(), &first_line);
+        let root = taffy
+            .new_with_children(
+                Style { display: Display::Flex, align_items: AlignItems::BASELINE, ..Default::default() },
+                &[last, clipped, empty, first],
+            )
+            .unwrap();
+        taffy.compute_layout_with_measure(root, Size::MAX_CONTENT, baseline_measure_function).unwrap();
+
+        let y = |node| taffy.layout(node).unwrap().location.y;
+        assert_eq!(y(last), 0.0);
+        assert_eq!(y(clipped), 32.0 - 25.0);
+        assert_eq!(y(empty), 32.0 - 15.0);
+        assert_eq!(y(first), 32.0 - 16.0);
     }
 
     /// The first item of a grid lanes track supplies the track's baseline even when it has none of its own:

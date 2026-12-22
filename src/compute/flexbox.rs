@@ -7,7 +7,7 @@ use crate::style::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, Contain,
     JustifyContent, LengthPercentageAuto, Overflow, Position,
 };
-use crate::style::{BaselineShift, CoreStyle, FlexDirection, FlexboxContainerStyle, FlexboxItemStyle};
+use crate::style::{BaselineShift, BaselineSource, CoreStyle, FlexDirection, FlexboxContainerStyle, FlexboxItemStyle};
 use crate::style_helpers::{TaffyMaxContent, TaffyMinContent};
 use crate::tree::{
     AxisStaticAlign, AxisStaticEdge, AxisStaticPosition, LayoutFlexboxContainer, LayoutPartialTreeExt, NodeId,
@@ -2215,8 +2215,13 @@ fn calculate_children_base_lines(
             );
 
             let height = measured_size_and_baselines.size.height;
-            let baseline = child_first_baseline(measured_size_and_baselines.baselines.first, height, child.overflow.y)
-                .unwrap_or(height);
+            let Baselines { first, last } = measured_size_and_baselines.baselines;
+            let margin_edge = height + child.margin.bottom;
+            let baseline = match child.baseline_shift.source {
+                BaselineSource::First => child_first_baseline(first, height, child.overflow.y).unwrap_or(height),
+                BaselineSource::Last => last.or(first).unwrap_or(margin_edge),
+                BaselineSource::MarginEdge => margin_edge,
+            };
 
             child.baseline = child.baseline_shift.apply(baseline, height) + child.margin.top;
         }
