@@ -769,6 +769,9 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     // Position properties
     /// What should the `position` value of this struct use as a base offset?
     pub position: Position,
+    /// Is the node the containing block for `position: fixed` descendants, as `transform`, `filter` and
+    /// the like make it in CSS? Such a node is one for `position: absolute` descendants too.
+    pub contains_fixed: bool,
     /// How should the position of this element be tweaked relative to the layout defined?
     #[cfg_attr(feature = "serde", serde(default = "style_helpers::auto"))]
     pub inset: Rect<LengthPercentageAuto>,
@@ -921,6 +924,7 @@ impl<S: CheapCloneStr> Style<S> {
         #[cfg(feature = "float_layout")]
         clear: Clear::None,
         position: Position::Static,
+        contains_fixed: false,
         inset: Rect::auto(),
         margin: Rect::zero(),
         padding: Rect::zero(),
@@ -1034,6 +1038,13 @@ impl<S: CheapCloneStr> CoreStyle for Style<S> {
     #[inline(always)]
     fn position(&self) -> Position {
         self.position
+    }
+    #[inline(always)]
+    fn is_containing_block(&self) -> ContainingBlockClaims {
+        ContainingBlockClaims {
+            absolute: self.position.is_positioned() || self.contains_fixed,
+            fixed: self.contains_fixed,
+        }
     }
     #[inline(always)]
     fn inset(&self) -> Rect<LengthPercentageAuto> {
@@ -1704,6 +1715,7 @@ mod tests {
             scrollbar_width: 0.0,
             contain: Default::default(),
             position: Default::default(),
+            contains_fixed: false,
             #[cfg(feature = "flexbox")]
             flex_direction: Default::default(),
             #[cfg(feature = "flexbox")]

@@ -195,6 +195,33 @@ mod oof_hoisting {
         assert_eq!(tree.layout(fixed).unwrap().location, Point { x: 5.0, y: 5.0 });
     }
 
+    /// A node that contains fixed boxes is the containing block of those inside it, and of no other.
+    #[test]
+    fn fixed_hoists_to_the_nearest_node_that_contains_it() {
+        let mut tree: TaffyTree<()> = TaffyTree::new();
+        let corner = Style {
+            position: Position::Fixed,
+            inset: Rect { left: auto(), top: auto(), right: length(5.0), bottom: length(5.0) },
+            size: Size { width: percent(0.5), height: length(10.0) },
+            ..Default::default()
+        };
+        let inside = tree.new_leaf(corner.clone()).unwrap();
+        let outside = tree.new_leaf(corner).unwrap();
+        let positioned = Style { position: Position::Relative, ..leaf_style(20.0, 20.0) };
+        let parent = tree.new_with_children(positioned.clone(), &[inside]).unwrap();
+        let block =
+            tree.new_with_children(Style { contains_fixed: true, ..leaf_style(100.0, 60.0) }, &[parent]).unwrap();
+        let other = tree.new_with_children(positioned, &[outside]).unwrap();
+        let root = tree.new_with_children(leaf_style(200.0, 200.0), &[block, other]).unwrap();
+
+        tree.compute_layout(root, Size::MAX_CONTENT).unwrap();
+
+        assert_eq!(tree.hoisted_children(block).unwrap(), &[inside]);
+        assert_eq!(tree.layout(inside).unwrap().location, Point { x: 45.0, y: 45.0 });
+        assert_eq!(tree.layout(inside).unwrap().size, Size { width: 50.0, height: 10.0 });
+        assert_eq!(tree.layout(outside).unwrap().location, Point { x: 95.0, y: 185.0 });
+    }
+
     /// An absolute descendant of an absolute box resolves against the absolute box
     /// (which is positioned and therefore a containing block).
     #[test]
