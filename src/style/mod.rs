@@ -28,7 +28,7 @@ use crate::sys::DefaultCheapStr;
 #[cfg(feature = "block_layout")]
 pub use self::block::{BlockContainerStyle, BlockItemStyle, TextAlign};
 #[cfg(feature = "flexbox")]
-pub use self::flex::{BaselineShift, FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle};
+pub use self::flex::{BaselineShift, BaselineSource, FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle};
 #[cfg(feature = "float_layout")]
 pub use self::float::{Clear, Float, FloatDirection};
 #[cfg(feature = "grid")]
@@ -1880,17 +1880,17 @@ mod tests {
         assert_type_size::<GridPlacement<String>>(32);
         assert_type_size::<Line<GridPlacement<String>>>(64);
         #[cfg(feature = "grid_lanes")]
-        assert_type_size::<Style<String>>(576);
+        assert_type_size::<Style<String>>(584);
         #[cfg(not(feature = "grid_lanes"))]
-        assert_type_size::<Style<String>>(568);
+        assert_type_size::<Style<String>>(576);
 
         // String-type dependent (Arc<str>)
         assert_type_size::<GridTemplateComponent<Arc<str>>>(56);
         assert_type_size::<GridPlacement<Arc<str>>>(24);
         assert_type_size::<Line<GridPlacement<Arc<str>>>>(48);
         #[cfg(feature = "grid_lanes")]
-        assert_type_size::<Style<Arc<str>>>(544);
+        assert_type_size::<Style<Arc<str>>>(552);
         #[cfg(not(feature = "grid_lanes"))]
-        assert_type_size::<Style<Arc<str>>>(536);
+        assert_type_size::<Style<Arc<str>>>(544);
     }
 }

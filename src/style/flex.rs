@@ -80,12 +80,28 @@ pub trait FlexboxItemStyle: CoreStyle {
     }
 }
 
+/// vue-native fork: which of an item's baselines it is aligned by.
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum BaselineSource {
+    /// The first baseline, as for a flex item
+    #[default]
+    First,
+    /// The last baseline, or the bottom margin edge of an item without one, as for a CSS inline-block
+    Last,
+    /// The bottom margin edge, as for a CSS inline-block that clips its overflow
+    MarginEdge,
+}
+
 /// vue-native fork: the baseline a flex item aligns by, measured down from its border box's top
 /// edge, as CSS `vertical-align` places a box in a line: `own` times the item's own baseline (its
 /// bottom edge when it has none), plus `height` times its border-box height, plus `offset`.
 #[derive(Copy, Clone, PartialEq, Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct BaselineShift {
+    /// Which baseline is the item's own
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub source: BaselineSource,
     /// The weight of the item's own baseline
     pub own: f32,
     /// The weight of the item's border-box height
@@ -96,7 +112,7 @@ pub struct BaselineShift {
 
 impl BaselineShift {
     /// The item's own baseline
-    pub const NONE: Self = Self { own: 1.0, height: 0.0, offset: 0.0 };
+    pub const NONE: Self = Self { source: BaselineSource::First, own: 1.0, height: 0.0, offset: 0.0 };
 
     /// The baseline for an item whose own baseline is `baseline` and whose height is `height`
     pub fn apply(&self, baseline: f32, height: f32) -> f32 {
