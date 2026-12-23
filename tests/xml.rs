@@ -439,7 +439,6 @@ fn build_style<S: CheapCloneStr>(xnode: roxmltree::Node) -> taffy::Style<S> {
         flex_grow: parse_or(xnode.attribute("flex-grow"), 0.0),
         flex_shrink: parse_or(xnode.attribute("flex-shrink"), 1.0),
         flex_basis: parse_or(xnode.attribute("flex-basis"), Dimension::auto()),
-        baseline_shift: Default::default(),
 
         grid_auto_flow: parse_or_default(xnode.attribute("grid-auto-flow")),
         #[cfg(feature = "grid_lanes")]

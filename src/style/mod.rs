@@ -28,7 +28,7 @@ use crate::sys::DefaultCheapStr;
 #[cfg(feature = "block_layout")]
 pub use self::block::{BlockContainerStyle, BlockItemStyle, TextAlign};
 #[cfg(feature = "flexbox")]
-pub use self::flex::{BaselineShift, BaselineSource, FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle};
+pub use self::flex::{FlexDirection, FlexWrap, FlexboxContainerStyle, FlexboxItemStyle};
 #[cfg(feature = "float_layout")]
 pub use self::float::{Clear, Float, FloatDirection};
 #[cfg(feature = "grid")]
@@ -266,6 +266,9 @@ pub enum Display {
     /// The children will follow the CSS Grid Level 3 Grid Lanes layout algorithm
     #[cfg(feature = "grid_lanes")]
     GridLanes,
+    /// The children are the content of one inline formatting context, whose lines the tree's measurer builds.
+    /// A child that is itself `Inline` is text or an inline box; any other stands in a line as a whole.
+    Inline,
     /// The node is hidden, and it's children will also be hidden
     None,
 }
@@ -307,6 +310,7 @@ crate::util::parse::impl_parse_for_keyword_enum!(Display,
     "block" => Block,
     #[cfg(feature = "block_layout")]
     "flow-root" => FlowRoot,
+    "inline" => Inline,
 );
 
 impl core::fmt::Display for Display {
@@ -323,6 +327,7 @@ impl core::fmt::Display for Display {
             Display::Grid => write!(f, "GRID"),
             #[cfg(feature = "grid_lanes")]
             Display::GridLanes => write!(f, "GRID-LANES"),
+            Display::Inline => write!(f, "INLINE"),
         }
     }
 }
@@ -853,9 +858,6 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// 1.0 is the default value, and this value must be positive.
     #[cfg(feature = "flexbox")]
     pub flex_shrink: f32,
-    /// vue-native fork: where this item's baseline is for baseline alignment in a flex row
-    #[cfg(feature = "flexbox")]
-    pub baseline_shift: BaselineShift,
 
     // Grid container properies
     /// Defines the track sizing functions (heights) of the grid rows
@@ -954,8 +956,6 @@ impl<S: CheapCloneStr> Style<S> {
         flex_grow: 0.0,
         #[cfg(feature = "flexbox")]
         flex_shrink: 1.0,
-        #[cfg(feature = "flexbox")]
-        baseline_shift: BaselineShift::NONE,
         #[cfg(feature = "flexbox")]
         flex_basis: Dimension::AUTO,
         // Grid
@@ -1396,10 +1396,6 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
     fn align_self(&self) -> Option<AlignSelf> {
         self.align_self
     }
-    #[inline(always)]
-    fn baseline_shift(&self) -> BaselineShift {
-        self.baseline_shift
-    }
 }
 
 #[cfg(feature = "flexbox")]
@@ -1419,10 +1415,6 @@ impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
     #[inline(always)]
     fn align_self(&self) -> Option<AlignSelf> {
         (*self).align_self()
-    }
-    #[inline(always)]
-    fn baseline_shift(&self) -> BaselineShift {
-        (*self).baseline_shift()
     }
 }
 
@@ -1740,8 +1732,6 @@ mod tests {
             #[cfg(feature = "flexbox")]
             flex_shrink: 1.0,
             #[cfg(feature = "flexbox")]
-            baseline_shift: super::BaselineShift::NONE,
-            #[cfg(feature = "flexbox")]
             flex_basis: super::Dimension::AUTO,
             size: Size::auto(),
             min_size: Size::auto(),
@@ -1880,17 +1870,17 @@ mod tests {
         assert_type_size::<GridPlacement<String>>(32);
         assert_type_size::<Line<GridPlacement<String>>>(64);
         #[cfg(feature = "grid_lanes")]
-        assert_type_size::<Style<String>>(584);
+        assert_type_size::<Style<String>>(568);
         #[cfg(not(feature = "grid_lanes"))]
-        assert_type_size::<Style<String>>(576);
+        assert_type_size::<Style<String>>(560);
 
         // String-type dependent (Arc<str>)
         assert_type_size::<GridTemplateComponent<Arc<str>>>(56);
         assert_type_size::<GridPlacement<Arc<str>>>(24);
         assert_type_size::<Line<GridPlacement<Arc<str>>>>(48);
         #[cfg(feature = "grid_lanes")]
-        assert_type_size::<Style<Arc<str>>>(552);
+        assert_type_size::<Style<Arc<str>>>(536);
         #[cfg(not(feature = "grid_lanes"))]
-        assert_type_size::<Style<Arc<str>>>(544);
+        assert_type_size::<Style<Arc<str>>>(528);
     }
 }

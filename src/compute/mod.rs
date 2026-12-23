@@ -22,6 +22,7 @@
 //! | [`print_tree`](crate::print_tree) | [`PrintTree`](crate::PrintTree)                                                                                                                                                                    | Print a debug representation of a node tree and it's computed layout |
 //!
 pub(crate) mod common;
+pub(crate) mod inline;
 pub(crate) mod leaf;
 pub(crate) mod oof;
 
@@ -37,6 +38,7 @@ pub(crate) mod flexbox;
 #[cfg(feature = "grid")]
 pub(crate) mod grid;
 
+pub use inline::{InlineItem, InlineItemKind, InlineMeasure, compute_inline_layout};
 pub use leaf::compute_leaf_layout;
 pub use oof::{OofLayoutResult, compute_oof_layout, compute_oof_layout_for_area, resolve_static_offset};
 

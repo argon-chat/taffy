@@ -7,7 +7,7 @@ use crate::style::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, Contain,
     JustifyContent, LengthPercentageAuto, Overflow, Position,
 };
-use crate::style::{BaselineShift, BaselineSource, CoreStyle, FlexDirection, FlexboxContainerStyle, FlexboxItemStyle};
+use crate::style::{CoreStyle, FlexDirection, FlexboxContainerStyle, FlexboxItemStyle};
 use crate::style_helpers::{TaffyMaxContent, TaffyMinContent};
 use crate::tree::{
     AxisStaticAlign, AxisStaticEdge, AxisStaticPosition, LayoutFlexboxContainer, LayoutPartialTreeExt, NodeId,
@@ -106,8 +106,6 @@ struct FlexItem {
 
     /// The position of the bottom edge of this item
     baseline: f32,
-    /// vue-native fork: how `baseline` follows from the item's own
-    baseline_shift: BaselineShift,
 
     /// A temporary value for the main offset
     ///
@@ -897,7 +895,6 @@ fn generate_anonymous_flex_items(
                 content_flex_fraction: 0.0,
 
                 baseline: 0.0,
-                baseline_shift: child_style.baseline_shift(),
 
                 offset_main: 0.0,
                 offset_cross: 0.0,
@@ -2215,15 +2212,9 @@ fn calculate_children_base_lines(
             );
 
             let height = measured_size_and_baselines.size.height;
-            let Baselines { first, last } = measured_size_and_baselines.baselines;
-            let margin_edge = height + child.margin.bottom;
-            let baseline = match child.baseline_shift.source {
-                BaselineSource::First => child_first_baseline(first, height, child.overflow.y).unwrap_or(height),
-                BaselineSource::Last => last.or(first).unwrap_or(margin_edge),
-                BaselineSource::MarginEdge => margin_edge,
-            };
+            let baseline = child_first_baseline(measured_size_and_baselines.baselines.first, height, child.overflow.y);
 
-            child.baseline = child.baseline_shift.apply(baseline, height) + child.margin.top;
+            child.baseline = baseline.unwrap_or(height) + child.margin.top;
         }
     }
 }
