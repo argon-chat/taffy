@@ -381,6 +381,7 @@ fn build_style<S: CheapCloneStr>(xnode: roxmltree::Node) -> taffy::Style<S> {
         float: parse_or_default(xnode.attribute("float")),
         clear: parse_or_default(xnode.attribute("clear")),
         position: parse_or_default(xnode.attribute("position")),
+        contains_fixed: false,
 
         size: Size {
             width: parse_or(xnode.attribute("width"), Dimension::auto()),
